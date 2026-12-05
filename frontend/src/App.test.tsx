@@ -365,7 +365,7 @@ test("the first load shows Loading… while it is in flight", async () => {
 
   expect(screen.getByText("Loading…")).toBeTruthy();
   expect(alerts()).toEqual([]);
-  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 
   await act(async () => {
     release();
@@ -373,7 +373,7 @@ test("the first load shows Loading… while it is in flight", async () => {
   });
 });
 
-test("a failed first load offers Try again, which lists the creatives", async () => {
+test("a failed first load offers Retry, which lists the creatives", async () => {
   let lists = 0;
   serve(() => {
     lists += 1;
@@ -383,7 +383,7 @@ test("a failed first load offers Try again, which lists the creatives", async ()
   });
   renderCreatives();
 
-  const retry = await screen.findByRole("button", { name: "Try again" });
+  const retry = await screen.findByRole("button", { name: "Retry" });
   expect(alerts()).toEqual(["Loading creatives failed."]);
   expect(screen.queryByText("Loading…")).toBeNull();
 
@@ -391,24 +391,24 @@ test("a failed first load offers Try again, which lists the creatives", async ()
 
   expect(await screen.findByText("Spring launch banner")).toBeTruthy();
   expect(alerts()).toEqual([]);
-  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 });
 
 test("a failed retry keeps the alert and the button", async () => {
   serve(() => ({ status: 500, body: { error: "unavailable" } }));
   renderCreatives();
 
-  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
   await waitFor(() => expect(calls).toHaveLength(2));
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
   expect(alerts()).toEqual(["Loading creatives failed."]);
-  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
 });
 
-test("a retry from Try again shows Loading… until it fails", async () => {
+test("Retry shows Loading… until the retry fails", async () => {
   let lists = 0;
   let fail = () => {};
   serve(() => {
@@ -420,24 +420,24 @@ test("a retry from Try again shows Loading… until it fails", async () => {
   });
   renderCreatives();
 
-  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
   await waitFor(() => expect(calls).toHaveLength(2));
 
   expect(screen.getByText("Loading…")).toBeTruthy();
   expect(alerts()).toEqual([]);
-  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 
   await act(async () => fail());
 
-  expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Retry" })).toBeTruthy();
   expect(alerts()).toEqual(["Loading creatives failed."]);
   expect(screen.queryByText("Loading…")).toBeNull();
 });
 
-test("a failed add after a failed first load keeps Try again", async () => {
+test("a failed add after a failed first load keeps Retry", async () => {
   serve(() => ({ status: 500, body: { error: "unavailable" } }));
   renderCreatives();
-  expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Retry" })).toBeTruthy();
 
   fireEvent.change(screen.getByLabelText("Creative name"), {
     target: { value: "Summer sale banner" },
@@ -450,6 +450,6 @@ test("a failed add after a failed first load keeps Try again", async () => {
       "Loading creatives failed.",
     ]),
   );
-  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   expect(screen.queryByText("Loading…")).toBeNull();
 });

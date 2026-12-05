@@ -79,7 +79,7 @@ psql -c "GRANT SELECT ON creatives TO rls_user"
 psql -c "GRANT INSERT ON creatives TO rls_user"
 ```
 
-To hold a list request in flight for a few seconds (to see "Loading…" during a first load, or the page while a Try again retry is pending), lock the table from a second session. Then reload the page or click Try again within that window. The GET waits on the lock and answers once it is released (500 if SELECT is still revoked):
+To hold a list request in flight for a few seconds (to see "Loading…" during a first load, or the page while a Retry is pending), lock the table from a second session. Then reload the page or click Retry within that window. The GET waits on the lock and answers once it is released (500 if SELECT is still revoked):
 
 ```bash
 psql -c "BEGIN; LOCK TABLE creatives IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(6); COMMIT;" &
