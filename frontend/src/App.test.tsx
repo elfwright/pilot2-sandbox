@@ -284,3 +284,70 @@ test("submitting the form clears both alerts", async () => {
   expect(await screen.findByText("Summer sale banner")).toBeTruthy();
   expect(alerts()).toEqual([]);
 });
+
+test("an add that returns after the token changed keeps the new token's list", async () => {
+  const orgA = { ...banner, name: "Org A creative" };
+  const orgB = {
+    ...banner,
+    id: "00000000-0000-4000-8000-000000000003",
+    name: "Org B creative",
+  };
+  let releasePost = () => {};
+  let releaseB = () => {};
+  serve((c) => {
+    if (c.method === "POST")
+      return new Promise<Reply>((resolve) => {
+        releasePost = () =>
+          resolve({
+            status: 201,
+            body: {
+              ...pendingBanner,
+              id: "00000000-0000-4000-8000-000000000002",
+              name: "New A creative",
+            },
+          });
+      });
+    if (c.auth === "Bearer token-a") return { status: 200, body: [orgA] };
+    return new Promise<Reply>((resolve) => {
+      releaseB = () => resolve({ status: 200, body: [orgB] });
+    });
+  });
+  const tokenA = async () => "token-a";
+  const tokenB = async () => "token-b";
+  const onSignOut = () => {};
+  const page = (token: () => Promise<string>) => (
+    <Creatives
+      apiBaseUrl={API}
+      token={token}
+      onSignOut={onSignOut}
+      refreshMs={0}
+    />
+  );
+  const names = () =>
+    screen
+      .queryAllByRole("row")
+      .slice(1)
+      .map((r) => r.firstChild?.textContent);
+  const { rerender } = render(page(tokenA));
+  expect(await screen.findByText("Org A creative")).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText("Creative name"), {
+    target: { value: "New A creative" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  await waitFor(() => expect(calls.at(-1)?.method).toBe("POST"));
+
+  rerender(page(tokenB));
+  await waitFor(() => expect(calls.at(-1)?.auth).toBe("Bearer token-b"));
+  await act(async () => {
+    releasePost();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(screen.getByLabelText("Creative name")).toHaveProperty("value", "");
+  await act(async () => {
+    releaseB();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  await waitFor(() => expect(names()).toEqual(["Org B creative"]));
+});

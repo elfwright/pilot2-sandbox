@@ -66,6 +66,13 @@ export function Creatives({
     }
   }, [api, failed]);
 
+  // The api the page lists with now, so an add can tell whether the token or
+  // base URL changed while its POST was in flight.
+  const currentApi = useRef(api);
+  useEffect(() => {
+    currentApi.current = api;
+  }, [api]);
+
   useEffect(() => {
     void load();
   }, [load]);
@@ -81,14 +88,19 @@ export function Creatives({
     e.preventDefault();
     setLoadError(null);
     setAddError(null);
+    const posted = api;
     try {
-      const created = await api.createCreative({
+      const created = await posted.createCreative({
         creativeInput: { name: name.trim() },
       });
       // A load already in flight may have been answered before this creative
-      // existed, so its list would drop it.
-      settled.current = started.current;
-      setCreatives((list) => [created, ...(list ?? [])]);
+      // existed, so its list would drop it. Loads made with an api that
+      // replaced this one list another token's or base URL's creatives, so
+      // they are kept and the creative is not added to them.
+      if (posted === currentApi.current) {
+        settled.current = started.current;
+        setCreatives((list) => [created, ...(list ?? [])]);
+      }
       setName("");
     } catch (err) {
       failed(err, "Adding the creative", setAddError);
