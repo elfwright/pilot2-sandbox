@@ -196,3 +196,58 @@ test("a refresh, failed or not, leaves a failed add's alert", async () => {
   expect(refreshFailed).toBe(true);
   expect(alerts()).toEqual(["Adding the creative failed."]);
 });
+
+test("submitting the form clears both alerts", async () => {
+  let posts = 0;
+  serve((c) => {
+    if (c.method === "POST") {
+      posts += 1;
+      return posts === 1
+        ? { status: 500, body: { error: "unavailable" } }
+        : {
+            status: 201,
+            body: {
+              ...pendingBanner,
+              id: "00000000-0000-4000-8000-000000000002",
+              name: "Summer sale banner",
+            },
+          };
+    }
+    return posts === 0
+      ? { status: 200, body: [pendingBanner] }
+      : { status: 500, body: { error: "unavailable" } };
+  });
+  // Stable props, so the rerender below changes refreshMs and nothing else.
+  const token = async () => "session-token";
+  const onSignOut = () => {};
+  const page = (refreshMs: number) => (
+    <Creatives
+      apiBaseUrl={API}
+      token={token}
+      onSignOut={onSignOut}
+      refreshMs={refreshMs}
+    />
+  );
+  function submit() {
+    fireEvent.change(screen.getByLabelText("Creative name"), {
+      target: { value: "Summer sale banner" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  }
+  const { rerender } = render(page(10));
+  expect(await screen.findByText("pending")).toBeTruthy();
+
+  submit();
+  await waitFor(() =>
+    expect(alerts()).toEqual([
+      "Adding the creative failed.",
+      "Loading creatives failed.",
+    ]),
+  );
+
+  // Stop the refreshes, so only submitting can clear the alerts.
+  rerender(page(0));
+  submit();
+  expect(await screen.findByText("Summer sale banner")).toBeTruthy();
+  expect(alerts()).toEqual([]);
+});
