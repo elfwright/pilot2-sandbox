@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { App } from "./App";
 import { Creatives } from "./Creatives";
 import { SESSION_KEY } from "./SignIn";
@@ -10,7 +16,7 @@ type Reply = { status: number; body?: unknown };
 
 let calls: Call[];
 
-function serve(handler: (call: Call) => Reply) {
+function serve(handler: (call: Call) => Reply | Promise<Reply>) {
   calls = [];
   globalThis.fetch = jest.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -22,7 +28,7 @@ function serve(handler: (call: Call) => Reply) {
         body: init?.body ? JSON.parse(String(init.body)) : undefined,
       };
       calls.push(call);
-      const { status, body } = handler(call);
+      const { status, body } = await handler(call);
       return { status, ok: status < 300, json: async () => body } as Response;
     },
   ) as typeof fetch;
@@ -166,6 +172,33 @@ test("a successful refresh clears the alert a failed refresh left", async () => 
 
   expect(await screen.findByText("tagged")).toBeTruthy();
   expect(screen.getByText("display-banner")).toBeTruthy();
+  expect(alerts()).not.toContain("Loading creatives failed.");
+});
+
+test("a refresh that fails after a later one returned the list leaves no alert", async () => {
+  let lists = 0;
+  let failSecond = () => {};
+  serve(() => {
+    lists += 1;
+    if (lists === 1) return { status: 200, body: [pendingBanner] };
+    if (lists === 2)
+      return new Promise<Reply>((resolve) => {
+        failSecond = () =>
+          resolve({ status: 500, body: { error: "unavailable" } });
+      });
+    return { status: 200, body: [banner] };
+  });
+  renderCreatives();
+
+  // The third list returns the creative as tagged while the second waits.
+  expect(await screen.findByText("tagged")).toBeTruthy();
+  expect(lists).toBeGreaterThanOrEqual(3);
+  await act(async () => {
+    failSecond();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  expect(screen.getByText("tagged")).toBeTruthy();
   expect(alerts()).not.toContain("Loading creatives failed.");
 });
 

@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -44,11 +45,23 @@ export function Creatives({
     [onSignOut],
   );
 
+  // Loads are numbered as they start. A load's outcome is dropped once a load
+  // that started after it, or an add that returned after it started, has
+  // settled: the refresh timer does not wait for the previous load, so a slow
+  // one can settle after a newer one.
+  const started = useRef(0);
+  const settled = useRef(0);
   const load = useCallback(async () => {
+    const id = ++started.current;
     try {
-      setCreatives(await api.listCreatives());
+      const list = await api.listCreatives();
+      if (id <= settled.current) return;
+      settled.current = id;
+      setCreatives(list);
       setLoadError(null);
     } catch (err) {
+      if (id <= settled.current) return;
+      settled.current = id;
       failed(err, "Loading creatives", setLoadError);
     }
   }, [api, failed]);
@@ -72,6 +85,9 @@ export function Creatives({
       const created = await api.createCreative({
         creativeInput: { name: name.trim() },
       });
+      // A load already in flight may have been answered before this creative
+      // existed, so its list would drop it.
+      settled.current = started.current;
       setCreatives((list) => [created, ...(list ?? [])]);
       setName("");
     } catch (err) {
