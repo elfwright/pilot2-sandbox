@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App } from "./App";
+import { Creatives } from "./Creatives";
 import { SESSION_KEY } from "./SignIn";
 
 const API = "http://api.example.test";
@@ -134,4 +135,64 @@ test("Clerk mode without a publishable key says so", () => {
   expect(screen.getByRole("alert").textContent).toContain(
     "VITE_CLERK_PUBLISHABLE_KEY",
   );
+});
+
+const pendingBanner = { ...banner, status: "pending", tag: undefined };
+
+function renderCreatives() {
+  render(
+    <Creatives
+      apiBaseUrl={API}
+      token={async () => "session-token"}
+      onSignOut={() => {}}
+      refreshMs={10}
+    />,
+  );
+}
+
+function alerts() {
+  return screen.queryAllByRole("alert").map((a) => a.textContent);
+}
+
+test("a successful refresh clears the alert a failed refresh left", async () => {
+  let lists = 0;
+  serve(() => {
+    lists += 1;
+    if (lists === 1) return { status: 200, body: [pendingBanner] };
+    if (lists === 2) return { status: 500, body: { error: "unavailable" } };
+    return { status: 200, body: [banner] };
+  });
+  renderCreatives();
+
+  expect(await screen.findByText("tagged")).toBeTruthy();
+  expect(screen.getByText("display-banner")).toBeTruthy();
+  expect(alerts()).not.toContain("Loading creatives failed.");
+});
+
+test("a refresh, failed or not, leaves a failed add's alert", async () => {
+  let posted = false;
+  let refreshFailed = false;
+  serve((c) => {
+    if (c.method === "POST") {
+      posted = true;
+      return { status: 500, body: { error: "unavailable" } };
+    }
+    if (!posted) return { status: 200, body: [pendingBanner] };
+    if (!refreshFailed) {
+      refreshFailed = true;
+      return { status: 500, body: { error: "unavailable" } };
+    }
+    return { status: 200, body: [banner] };
+  });
+  renderCreatives();
+  expect(await screen.findByText("pending")).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText("Creative name"), {
+    target: { value: "Summer sale banner" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+  expect(await screen.findByText("tagged")).toBeTruthy();
+  expect(refreshFailed).toBe(true);
+  expect(alerts()).toEqual(["Adding the creative failed."]);
 });

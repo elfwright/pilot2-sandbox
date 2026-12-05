@@ -31,12 +31,15 @@ export function Creatives({
   );
   const [creatives, setCreatives] = useState<Creative[] | null>(null);
   const [name, setName] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  // Kept apart so a refresh only ever touches its own alert: a successful
+  // refresh clears "Loading creatives failed." and leaves a failed add's alert.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [addError, setAddError] = useState<string | null>(null);
 
   const failed = useCallback(
-    (err: unknown, what: string) => {
+    (err: unknown, what: string, show: (message: string) => void) => {
       if (statusOf(err) === 401) onSignOut();
-      else setError(`${what} failed.`);
+      else show(`${what} failed.`);
     },
     [onSignOut],
   );
@@ -44,8 +47,9 @@ export function Creatives({
   const load = useCallback(async () => {
     try {
       setCreatives(await api.listCreatives());
+      setLoadError(null);
     } catch (err) {
-      failed(err, "Loading creatives");
+      failed(err, "Loading creatives", setLoadError);
     }
   }, [api, failed]);
 
@@ -62,7 +66,8 @@ export function Creatives({
 
   async function add(e: FormEvent) {
     e.preventDefault();
-    setError(null);
+    setLoadError(null);
+    setAddError(null);
     try {
       const created = await api.createCreative({
         creativeInput: { name: name.trim() },
@@ -70,7 +75,7 @@ export function Creatives({
       setCreatives((list) => [created, ...(list ?? [])]);
       setName("");
     } catch (err) {
-      failed(err, "Adding the creative");
+      failed(err, "Adding the creative", setAddError);
     }
   }
 
@@ -96,7 +101,8 @@ export function Creatives({
           Add
         </button>
       </form>
-      {error && <p role="alert">{error}</p>}
+      {addError && <p role="alert">{addError}</p>}
+      {loadError && <p role="alert">{loadError}</p>}
       {creatives === null ? (
         <p>Loading…</p>
       ) : creatives.length === 0 ? (
