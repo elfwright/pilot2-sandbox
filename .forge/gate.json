@@ -1,0 +1,64 @@
+{
+  "steps": [
+    {
+      "name": "codegen-seed-jar",
+      "command": ["sh", "-c", "mkdir -p .tools/openapi-generator && cp /opt/openapi-generator/*.jar .tools/openapi-generator/"]
+    },
+    { "name": "codegen-generate", "command": ["make", "generate"] },
+    { "name": "codegen-intent-to-add", "command": ["git", "add", "-N", "."] },
+    { "name": "codegen-diff", "command": ["git", "diff", "--exit-code"] },
+    {
+      "name": "backend-test",
+      "command": ["go", "-C", "backend", "test", "./..."],
+      "runsTests": true,
+      "runsToEnd": true
+    },
+    { "name": "frontend-install", "command": ["npm", "ci", "--prefix", "frontend"] },
+    {
+      "name": "frontend-test",
+      "command": ["npm", "run", "test:ci", "--prefix", "frontend"],
+      "runsTests": true
+    },
+    { "name": "orchestrator-venv", "command": ["python3", "-m", "venv", ".venv"] },
+    {
+      "name": "orchestrator-deps",
+      "command": [".venv/bin/pip", "install", "-r", "orchestrator/requirements.txt", "-r", "orchestrator/requirements-dev.txt"]
+    },
+    {
+      "name": "orchestrator-test",
+      "command": [".venv/bin/python", "-m", "pytest"],
+      "runsTests": true,
+      "runsToEnd": true
+    },
+    { "name": "db-roles", "command": ["psql", "-v", "ON_ERROR_STOP=1", "-f", "database/init/00-roles.sql"] },
+    {
+      "name": "db-migrate-up",
+      "command": ["env", "PGSSLMODE=disable", "go", "-C", "database", "run", "./cmd/migrate", "up"]
+    },
+    { "name": "db-check-schema", "command": [".venv/bin/python", "database/check_schema.py"] },
+    {
+      "name": "db-rls-seed",
+      "command": [
+        "psql", "-v", "ON_ERROR_STOP=1",
+        "-c", "INSERT INTO organizations (id, name, external_org_id) VALUES ('00000000-0000-4000-8000-00000000000a', 'A', 'ci-a'), ('00000000-0000-4000-8000-00000000000b', 'B', 'ci-b')",
+        "-c", "INSERT INTO creatives (organization_id, name) VALUES ('00000000-0000-4000-8000-00000000000b', 'b')"
+      ]
+    },
+    {
+      "name": "db-rls-check",
+      "command": ["env", "PGPASSWORD=rls_user_password", "psql", "-U", "rls_user", "-v", "ON_ERROR_STOP=1", "-f", "database/rls_check.sql"]
+    },
+    {
+      "name": "db-migrate-down",
+      "command": ["env", "PGSSLMODE=disable", "go", "-C", "database", "run", "./cmd/migrate", "down"]
+    }
+  ],
+  "besideLaterSteps": ["backend-test", "frontend-test", "orchestrator-test"],
+  "testModuleCache": "GOMODCACHE",
+  "rerunTestFile": [
+    "bash", "-c",
+    "[ -x .venv/bin/python ] || { python3 -m venv .venv && .venv/bin/pip install -q -r orchestrator/requirements.txt -r orchestrator/requirements-dev.txt; } && exec .venv/bin/python -m pytest \"$1\"",
+    "rerun", "{file}"
+  ],
+  "failingTestFile": "FAILED {file}::"
+}
