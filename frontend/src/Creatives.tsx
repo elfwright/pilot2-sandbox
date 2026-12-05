@@ -36,6 +36,12 @@ export function Creatives({
   // refresh clears "Loading creatives failed." and leaves a failed add's alert.
   const [loadError, setLoadError] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
+  // Set when a load fails and cleared when one succeeds or Retry starts one.
+  // While no list has loaded it swaps "Loading…" for Retry and keeps
+  // the load alert above it, so an add, which clears that alert, can neither
+  // bring back an endless "Loading…" nor leave the button under the add's
+  // alert alone.
+  const [retry, setRetry] = useState(false);
 
   const failed = useCallback(
     (err: unknown, what: string, show: (message: string) => void) => {
@@ -59,10 +65,14 @@ export function Creatives({
       settled.current = id;
       setCreatives(list);
       setLoadError(null);
+      setRetry(false);
     } catch (err) {
       if (id <= settled.current) return;
       settled.current = id;
-      failed(err, "Loading creatives", setLoadError);
+      failed(err, "Loading creatives", (message) => {
+        setLoadError(message);
+        setRetry(true);
+      });
     }
   }, [api, failed]);
 
@@ -130,9 +140,26 @@ export function Creatives({
         </button>
       </form>
       {addError && <p role="alert">{addError}</p>}
-      {loadError && <p role="alert">{loadError}</p>}
+      {(loadError || (creatives === null && retry)) && (
+        <p role="alert">{loadError ?? "Loading creatives failed."}</p>
+      )}
       {creatives === null ? (
-        <p>Loading…</p>
+        retry ? (
+          <button
+            type="button"
+            onClick={() => {
+              // "Loading…" shows until the retry settles; a failed one
+              // brings the alert and the button back.
+              setLoadError(null);
+              setRetry(false);
+              void load();
+            }}
+          >
+            Retry
+          </button>
+        ) : (
+          <p>Loading…</p>
+        )
       ) : creatives.length === 0 ? (
         <p>No creatives yet.</p>
       ) : (
