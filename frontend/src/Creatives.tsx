@@ -36,6 +36,11 @@ export function Creatives({
   // refresh clears "Loading creatives failed." and leaves a failed add's alert.
   const [loadError, setLoadError] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
+  // Set when a load fails and cleared when one succeeds. While no list has
+  // loaded it swaps "Loading…" for Try again, and it outlives the load alert,
+  // which an add clears, so a failed add cannot bring back an endless
+  // "Loading…".
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const failed = useCallback(
     (err: unknown, what: string, show: (message: string) => void) => {
@@ -59,10 +64,14 @@ export function Creatives({
       settled.current = id;
       setCreatives(list);
       setLoadError(null);
+      setLoadFailed(false);
     } catch (err) {
       if (id <= settled.current) return;
       settled.current = id;
-      failed(err, "Loading creatives", setLoadError);
+      failed(err, "Loading creatives", (message) => {
+        setLoadError(message);
+        setLoadFailed(true);
+      });
     }
   }, [api, failed]);
 
@@ -132,7 +141,13 @@ export function Creatives({
       {addError && <p role="alert">{addError}</p>}
       {loadError && <p role="alert">{loadError}</p>}
       {creatives === null ? (
-        <p>Loading…</p>
+        loadFailed ? (
+          <button type="button" onClick={() => void load()}>
+            Try again
+          </button>
+        ) : (
+          <p>Loading…</p>
+        )
       ) : creatives.length === 0 ? (
         <p>No creatives yet.</p>
       ) : (

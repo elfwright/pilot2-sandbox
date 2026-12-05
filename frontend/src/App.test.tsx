@@ -351,3 +351,55 @@ test("an add that returns after the token changed keeps the new token's list", a
 
   await waitFor(() => expect(names()).toEqual(["Org B creative"]));
 });
+
+test("a failed first load offers Try again, which lists the creatives", async () => {
+  let lists = 0;
+  serve(() => {
+    lists += 1;
+    return lists === 1
+      ? { status: 500, body: { error: "unavailable" } }
+      : { status: 200, body: [banner] };
+  });
+  renderCreatives();
+
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(alerts()).toEqual(["Loading creatives failed."]);
+  expect(screen.queryByText("Loading…")).toBeNull();
+
+  fireEvent.click(retry);
+
+  expect(await screen.findByText("Spring launch banner")).toBeTruthy();
+  expect(alerts()).toEqual([]);
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("a failed retry keeps the alert and the button", async () => {
+  serve(() => ({ status: 500, body: { error: "unavailable" } }));
+  renderCreatives();
+
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(calls).toHaveLength(2));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  expect(alerts()).toEqual(["Loading creatives failed."]);
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+});
+
+test("a failed add after a failed first load keeps Try again", async () => {
+  serve(() => ({ status: 500, body: { error: "unavailable" } }));
+  renderCreatives();
+  expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText("Creative name"), {
+    target: { value: "Summer sale banner" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+  await waitFor(() =>
+    expect(alerts()).toEqual(["Adding the creative failed."]),
+  );
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(screen.queryByText("Loading…")).toBeNull();
+});
