@@ -52,3 +52,37 @@ origin in `CORS_ORIGIN`.
 - **Bad tokens.** `test-local-unauthorized` gets 403. A malformed or unknown token gets 401.
 - **Cache.** Cache behavior (`X-Cache: hit|miss`, settled creatives only) needs Redis, which runs
   do not have. The miniredis tests in `backend/internal/app/server_test.go` cover it.
+
+## Failing a list refresh while a creative is pending
+
+The creatives page refreshes its list every 3 s only while a creative is pending. To exercise its alerts from the browser:
+
+```bash
+# Act as the test user in the browser, so the mock tagger tags creatives added from the page
+agent-browser open http://127.0.0.1:5173
+agent-browser eval 'sessionStorage.setItem("sandbox.session","test-local-user")'
+agent-browser reload
+
+# Keep a creative pending: stop the poller before adding it from the page
+kill $(pgrep -f '^.venv/bin/python -m orchestrator.poller')
+
+# GET /v1/creatives answers HTTP 500 ("Loading creatives failed."); POST fails too, as its RETURNING needs SELECT
+psql -c "REVOKE SELECT ON creatives FROM rls_user"
+# Only POST /v1/creatives answers HTTP 500 ("Adding the creative failed.")
+psql -c "REVOKE INSERT ON creatives FROM rls_user"
+
+# Let tagging finish: start the poller again (with the worker's environment exported above)
+.venv/bin/python -m orchestrator.poller >>/tmp/poller.log 2>&1 &
+
+# Undo the failures, then wait for the next refresh
+psql -c "GRANT SELECT ON creatives TO rls_user"
+psql -c "GRANT INSERT ON creatives TO rls_user"
+```
+
+For the organization-isolation check, the second organization is:
+
+```bash
+psql -v ON_ERROR_STOP=1 -c "INSERT INTO organizations (id, name, external_org_id) VALUES ('00000000-0000-4000-8000-00000000b002', 'Other', 'other') ON CONFLICT DO NOTHING"
+```
+
+Its test user is `Bearer test-other-user`.
