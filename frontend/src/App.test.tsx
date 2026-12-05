@@ -1,5 +1,12 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { App } from "./App";
+import { Creatives } from "./Creatives";
 import { SESSION_KEY } from "./SignIn";
 
 const API = "http://api.example.test";
@@ -9,7 +16,7 @@ type Reply = { status: number; body?: unknown };
 
 let calls: Call[];
 
-function serve(handler: (call: Call) => Reply) {
+function serve(handler: (call: Call) => Reply | Promise<Reply>) {
   calls = [];
   globalThis.fetch = jest.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -21,7 +28,7 @@ function serve(handler: (call: Call) => Reply) {
         body: init?.body ? JSON.parse(String(init.body)) : undefined,
       };
       calls.push(call);
-      const { status, body } = handler(call);
+      const { status, body } = await handler(call);
       return { status, ok: status < 300, json: async () => body } as Response;
     },
   ) as typeof fetch;
@@ -134,4 +141,213 @@ test("Clerk mode without a publishable key says so", () => {
   expect(screen.getByRole("alert").textContent).toContain(
     "VITE_CLERK_PUBLISHABLE_KEY",
   );
+});
+
+const pendingBanner = { ...banner, status: "pending", tag: undefined };
+
+function renderCreatives() {
+  render(
+    <Creatives
+      apiBaseUrl={API}
+      token={async () => "session-token"}
+      onSignOut={() => {}}
+      refreshMs={10}
+    />,
+  );
+}
+
+function alerts() {
+  return screen.queryAllByRole("alert").map((a) => a.textContent);
+}
+
+test("a successful refresh clears the alert a failed refresh left", async () => {
+  let lists = 0;
+  serve(() => {
+    lists += 1;
+    if (lists === 1) return { status: 200, body: [pendingBanner] };
+    if (lists === 2) return { status: 500, body: { error: "unavailable" } };
+    return { status: 200, body: [banner] };
+  });
+  renderCreatives();
+
+  expect(await screen.findByText("tagged")).toBeTruthy();
+  expect(screen.getByText("display-banner")).toBeTruthy();
+  expect(alerts()).not.toContain("Loading creatives failed.");
+});
+
+test("a refresh that fails after a later one returned the list leaves no alert", async () => {
+  let lists = 0;
+  let failSecond = () => {};
+  serve(() => {
+    lists += 1;
+    if (lists === 1) return { status: 200, body: [pendingBanner] };
+    if (lists === 2)
+      return new Promise<Reply>((resolve) => {
+        failSecond = () =>
+          resolve({ status: 500, body: { error: "unavailable" } });
+      });
+    return { status: 200, body: [banner] };
+  });
+  renderCreatives();
+
+  // The third list returns the creative as tagged while the second waits.
+  expect(await screen.findByText("tagged")).toBeTruthy();
+  expect(lists).toBeGreaterThanOrEqual(3);
+  await act(async () => {
+    failSecond();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  expect(screen.getByText("tagged")).toBeTruthy();
+  expect(alerts()).not.toContain("Loading creatives failed.");
+});
+
+test("a refresh, failed or not, leaves a failed add's alert", async () => {
+  let posted = false;
+  let refreshFailed = false;
+  serve((c) => {
+    if (c.method === "POST") {
+      posted = true;
+      return { status: 500, body: { error: "unavailable" } };
+    }
+    if (!posted) return { status: 200, body: [pendingBanner] };
+    if (!refreshFailed) {
+      refreshFailed = true;
+      return { status: 500, body: { error: "unavailable" } };
+    }
+    return { status: 200, body: [banner] };
+  });
+  renderCreatives();
+  expect(await screen.findByText("pending")).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText("Creative name"), {
+    target: { value: "Summer sale banner" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+  expect(await screen.findByText("tagged")).toBeTruthy();
+  expect(refreshFailed).toBe(true);
+  expect(alerts()).toEqual(["Adding the creative failed."]);
+});
+
+test("submitting the form clears both alerts", async () => {
+  let posts = 0;
+  serve((c) => {
+    if (c.method === "POST") {
+      posts += 1;
+      return posts === 1
+        ? { status: 500, body: { error: "unavailable" } }
+        : {
+            status: 201,
+            body: {
+              ...pendingBanner,
+              id: "00000000-0000-4000-8000-000000000002",
+              name: "Summer sale banner",
+            },
+          };
+    }
+    return posts === 0
+      ? { status: 200, body: [pendingBanner] }
+      : { status: 500, body: { error: "unavailable" } };
+  });
+  // Stable props, so the rerender below changes refreshMs and nothing else.
+  const token = async () => "session-token";
+  const onSignOut = () => {};
+  const page = (refreshMs: number) => (
+    <Creatives
+      apiBaseUrl={API}
+      token={token}
+      onSignOut={onSignOut}
+      refreshMs={refreshMs}
+    />
+  );
+  function submit() {
+    fireEvent.change(screen.getByLabelText("Creative name"), {
+      target: { value: "Summer sale banner" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  }
+  const { rerender } = render(page(10));
+  expect(await screen.findByText("pending")).toBeTruthy();
+
+  submit();
+  await waitFor(() =>
+    expect(alerts()).toEqual([
+      "Adding the creative failed.",
+      "Loading creatives failed.",
+    ]),
+  );
+
+  // Stop the refreshes, so only submitting can clear the alerts.
+  rerender(page(0));
+  submit();
+  expect(await screen.findByText("Summer sale banner")).toBeTruthy();
+  expect(alerts()).toEqual([]);
+});
+
+test("an add that returns after the token changed keeps the new token's list", async () => {
+  const orgA = { ...banner, name: "Org A creative" };
+  const orgB = {
+    ...banner,
+    id: "00000000-0000-4000-8000-000000000003",
+    name: "Org B creative",
+  };
+  let releasePost = () => {};
+  let releaseB = () => {};
+  serve((c) => {
+    if (c.method === "POST")
+      return new Promise<Reply>((resolve) => {
+        releasePost = () =>
+          resolve({
+            status: 201,
+            body: {
+              ...pendingBanner,
+              id: "00000000-0000-4000-8000-000000000002",
+              name: "New A creative",
+            },
+          });
+      });
+    if (c.auth === "Bearer token-a") return { status: 200, body: [orgA] };
+    return new Promise<Reply>((resolve) => {
+      releaseB = () => resolve({ status: 200, body: [orgB] });
+    });
+  });
+  const tokenA = async () => "token-a";
+  const tokenB = async () => "token-b";
+  const onSignOut = () => {};
+  const page = (token: () => Promise<string>) => (
+    <Creatives
+      apiBaseUrl={API}
+      token={token}
+      onSignOut={onSignOut}
+      refreshMs={0}
+    />
+  );
+  const names = () =>
+    screen
+      .queryAllByRole("row")
+      .slice(1)
+      .map((r) => r.firstChild?.textContent);
+  const { rerender } = render(page(tokenA));
+  expect(await screen.findByText("Org A creative")).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText("Creative name"), {
+    target: { value: "New A creative" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  await waitFor(() => expect(calls.at(-1)?.method).toBe("POST"));
+
+  rerender(page(tokenB));
+  await waitFor(() => expect(calls.at(-1)?.auth).toBe("Bearer token-b"));
+  await act(async () => {
+    releasePost();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(screen.getByLabelText("Creative name")).toHaveProperty("value", "");
+  await act(async () => {
+    releaseB();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  await waitFor(() => expect(names()).toEqual(["Org B creative"]));
 });

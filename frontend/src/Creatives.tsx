@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -31,23 +32,46 @@ export function Creatives({
   );
   const [creatives, setCreatives] = useState<Creative[] | null>(null);
   const [name, setName] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  // Kept apart so a refresh only ever touches its own alert: a successful
+  // refresh clears "Loading creatives failed." and leaves a failed add's alert.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [addError, setAddError] = useState<string | null>(null);
 
   const failed = useCallback(
-    (err: unknown, what: string) => {
+    (err: unknown, what: string, show: (message: string) => void) => {
       if (statusOf(err) === 401) onSignOut();
-      else setError(`${what} failed.`);
+      else show(`${what} failed.`);
     },
     [onSignOut],
   );
 
+  // Loads are numbered as they start. A load's outcome is dropped once a load
+  // that started after it, or an add that returned after it started, has
+  // settled: the refresh timer does not wait for the previous load, so a slow
+  // one can settle after a newer one.
+  const started = useRef(0);
+  const settled = useRef(0);
   const load = useCallback(async () => {
+    const id = ++started.current;
     try {
-      setCreatives(await api.listCreatives());
+      const list = await api.listCreatives();
+      if (id <= settled.current) return;
+      settled.current = id;
+      setCreatives(list);
+      setLoadError(null);
     } catch (err) {
-      failed(err, "Loading creatives");
+      if (id <= settled.current) return;
+      settled.current = id;
+      failed(err, "Loading creatives", setLoadError);
     }
   }, [api, failed]);
+
+  // The api the page lists with now, so an add can tell whether the token or
+  // base URL changed while its POST was in flight.
+  const currentApi = useRef(api);
+  useEffect(() => {
+    currentApi.current = api;
+  }, [api]);
 
   useEffect(() => {
     void load();
@@ -62,15 +86,24 @@ export function Creatives({
 
   async function add(e: FormEvent) {
     e.preventDefault();
-    setError(null);
+    setLoadError(null);
+    setAddError(null);
+    const posted = api;
     try {
-      const created = await api.createCreative({
+      const created = await posted.createCreative({
         creativeInput: { name: name.trim() },
       });
-      setCreatives((list) => [created, ...(list ?? [])]);
+      // A load already in flight may have been answered before this creative
+      // existed, so its list would drop it. Loads made with an api that
+      // replaced this one list another token's or base URL's creatives, so
+      // they are kept and the creative is not added to them.
+      if (posted === currentApi.current) {
+        settled.current = started.current;
+        setCreatives((list) => [created, ...(list ?? [])]);
+      }
       setName("");
     } catch (err) {
-      failed(err, "Adding the creative");
+      failed(err, "Adding the creative", setAddError);
     }
   }
 
@@ -96,7 +129,8 @@ export function Creatives({
           Add
         </button>
       </form>
-      {error && <p role="alert">{error}</p>}
+      {addError && <p role="alert">{addError}</p>}
+      {loadError && <p role="alert">{loadError}</p>}
       {creatives === null ? (
         <p>Loading…</p>
       ) : creatives.length === 0 ? (
