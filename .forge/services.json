@@ -1,0 +1,5 @@
+{
+  "postgres": { "image": "postgres:16" },
+  "browser": { "image": "chromedp/headless-shell:latest" },
+  "caches": ["GOMODCACHE", "GOCACHE", "PIP_CACHE_DIR"]
+}

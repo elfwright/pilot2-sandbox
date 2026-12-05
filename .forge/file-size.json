@@ -1,0 +1,5 @@
+{
+  "limit": 500,
+  "tolerance": 50,
+  "exclude": ["api/openapi.yaml"]
+}

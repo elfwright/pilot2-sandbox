@@ -1,0 +1,25 @@
+{
+  "chain": ["database/migrations"],
+  "extensions": [".up.sql"],
+  "destructive": "\\b(DROP\\s+(COLUMN|TABLE|CONSTRAINT|POLICY|VIEW|TYPE|SCHEMA)|RENAME|(DISABLE|NO\\s+FORCE)\\s+ROW\\s+LEVEL\\s+SECURITY)\\b",
+  "gateSteps": [
+    "orchestrator-venv",
+    "orchestrator-deps",
+    "db-roles",
+    "db-migrate-up",
+    "db-check-schema",
+    "db-rls-seed",
+    "db-rls-check",
+    "db-migrate-down"
+  ],
+  "stepInputs": [
+    "database/init",
+    "database/cmd",
+    "database/go.mod",
+    "database/go.sum",
+    "database/check_schema.py",
+    "database/rls_check.sql",
+    "orchestrator/requirements.txt",
+    "orchestrator/requirements-dev.txt"
+  ]
+}
