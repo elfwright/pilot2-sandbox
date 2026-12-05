@@ -41,7 +41,7 @@ export function Creatives({
   // the load alert above it, so an add, which clears that alert, can neither
   // bring back an endless "Loading…" nor leave the button under the add's
   // alert alone.
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [retry, setRetry] = useState(false);
 
   const failed = useCallback(
     (err: unknown, what: string, show: (message: string) => void) => {
@@ -65,13 +65,13 @@ export function Creatives({
       settled.current = id;
       setCreatives(list);
       setLoadError(null);
-      setLoadFailed(false);
+      setRetry(false);
     } catch (err) {
       if (id <= settled.current) return;
       settled.current = id;
       failed(err, "Loading creatives", (message) => {
         setLoadError(message);
-        setLoadFailed(true);
+        setRetry(true);
       });
     }
   }, [api, failed]);
@@ -140,18 +140,18 @@ export function Creatives({
         </button>
       </form>
       {addError && <p role="alert">{addError}</p>}
-      {(loadError || (creatives === null && loadFailed)) && (
+      {(loadError || (creatives === null && retry)) && (
         <p role="alert">{loadError ?? "Loading creatives failed."}</p>
       )}
       {creatives === null ? (
-        loadFailed ? (
+        retry ? (
           <button
             type="button"
             onClick={() => {
               // "Loading…" shows until the retry settles; a failed one
               // brings the alert and the button back.
               setLoadError(null);
-              setLoadFailed(false);
+              setRetry(false);
               void load();
             }}
           >
