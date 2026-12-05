@@ -1,0 +1,137 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { App } from "./App";
+import { SESSION_KEY } from "./SignIn";
+
+const API = "http://api.example.test";
+
+type Call = { method: string; url: string; auth: string | null; body: unknown };
+type Reply = { status: number; body?: unknown };
+
+let calls: Call[];
+
+function serve(handler: (call: Call) => Reply) {
+  calls = [];
+  globalThis.fetch = jest.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      const call: Call = {
+        method: init?.method ?? "GET",
+        url: String(input),
+        auth: headers["Authorization"] ?? null,
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      };
+      calls.push(call);
+      const { status, body } = handler(call);
+      return { status, ok: status < 300, json: async () => body } as Response;
+    },
+  ) as typeof fetch;
+}
+
+const banner = {
+  id: "00000000-0000-4000-8000-000000000001",
+  name: "Spring launch banner",
+  status: "tagged",
+  tag: "display-banner",
+  created_at: "2030-01-01T00:00:00Z",
+};
+
+beforeEach(() => sessionStorage.clear());
+
+test("signs in with the stand-in login and lists the organization's creatives", async () => {
+  serve((c) => {
+    if (c.url === `${API}/v1/session`) {
+      const { password } = c.body as { password: string };
+      return password === "right-password"
+        ? {
+            status: 200,
+            body: {
+              token: "session-token",
+              expires_at: "2030-01-01T08:00:00Z",
+            },
+          }
+        : { status: 401, body: { error: "wrong username or password" } };
+    }
+    return { status: 200, body: [banner] };
+  });
+  render(<App apiBaseUrl={API} authMode="standin" />);
+
+  fireEvent.change(screen.getByLabelText("Username"), {
+    target: { value: "qa-tester@example.test" },
+  });
+  fireEvent.change(screen.getByLabelText("Password"), {
+    target: { value: "wrong" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  expect(await screen.findByRole("alert")).toHaveProperty(
+    "textContent",
+    "Wrong username or password.",
+  );
+
+  fireEvent.change(screen.getByLabelText("Password"), {
+    target: { value: "right-password" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+  expect(await screen.findByText("Spring launch banner")).toBeTruthy();
+  expect(screen.getByText("tagged")).toBeTruthy();
+  expect(screen.getByText("display-banner")).toBeTruthy();
+  expect(sessionStorage.getItem(SESSION_KEY)).toBe("session-token");
+  expect(calls.at(-1)).toMatchObject({
+    method: "GET",
+    url: `${API}/v1/creatives`,
+    auth: "Bearer session-token",
+  });
+});
+
+test("adds a creative, which appears as pending, and signs out", async () => {
+  sessionStorage.setItem(SESSION_KEY, "session-token");
+  serve((c) =>
+    c.method === "POST"
+      ? {
+          status: 201,
+          body: {
+            ...banner,
+            id: "00000000-0000-4000-8000-000000000002",
+            status: "pending",
+            tag: undefined,
+          },
+        }
+      : { status: 200, body: [] },
+  );
+  render(<App apiBaseUrl={API} authMode="standin" />);
+  expect(await screen.findByText("No creatives yet.")).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText("Creative name"), {
+    target: { value: "  Spring launch banner " },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+  expect(await screen.findByText("pending")).toBeTruthy();
+  expect(calls.at(-1)).toMatchObject({
+    method: "POST",
+    url: `${API}/v1/creatives`,
+    auth: "Bearer session-token",
+    body: { name: "Spring launch banner" },
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(screen.getByRole("form", { name: "Sign in" })).toBeTruthy();
+  expect(sessionStorage.getItem(SESSION_KEY)).toBeNull();
+});
+
+test("an expired session returns to sign-in", async () => {
+  sessionStorage.setItem(SESSION_KEY, "expired-token");
+  serve(() => ({ status: 401, body: { error: "unauthorized" } }));
+  render(<App apiBaseUrl={API} authMode="standin" />);
+  await waitFor(() =>
+    expect(screen.getByRole("form", { name: "Sign in" })).toBeTruthy(),
+  );
+  expect(sessionStorage.getItem(SESSION_KEY)).toBeNull();
+});
+
+test("Clerk mode without a publishable key says so", () => {
+  render(<App apiBaseUrl={API} authMode="clerk" />);
+  expect(screen.getByRole("alert").textContent).toContain(
+    "VITE_CLERK_PUBLISHABLE_KEY",
+  );
+});

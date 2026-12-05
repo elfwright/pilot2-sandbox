@@ -1,0 +1,38 @@
+name: codegen
+on:
+  pull_request:
+    branches: [main, develop, 'epic/**']
+  push:
+    branches: ['forge/merge-train/**']
+permissions:
+  contents: read
+jobs:
+  codegen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache-dependency-path: |
+            backend/go.sum
+            Makefile
+      - id: python
+        uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: requirements-codegen.txt }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      # The pinned generator jar, go-jsonschema and the codegen venv, so a run needs no download.
+      # The venv links to setup-python's interpreter, so its exact version is part of the key.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .tools
+            ~/.npm/_npx
+          key: codegen-tools-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('Makefile', 'openapitools.json', 'requirements-codegen.txt') }}
+      - run: make generate
+      # Fails when a change forgot to regenerate and commit; -N makes a newly generated file count too.
+      - run: git add -N . && git diff --exit-code

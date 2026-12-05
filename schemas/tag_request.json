@@ -1,0 +1,12 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "TagRequest",
+  "description": "What the tagging service is asked to tag.",
+  "type": "object",
+  "required": ["creative_id", "name"],
+  "additionalProperties": false,
+  "properties": {
+    "creative_id": { "type": "string", "format": "uuid" },
+    "name": { "type": "string", "minLength": 1 }
+  }
+}

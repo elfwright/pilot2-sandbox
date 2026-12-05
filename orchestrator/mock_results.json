@@ -1,0 +1,7 @@
+{
+  "rules": [
+    { "contains": "banner", "result": { "tag": "display-banner", "confidence": 0.92 } },
+    { "contains": "video", "result": { "tag": "video", "confidence": 0.88 } }
+  ],
+  "default": { "tag": "general", "confidence": 0.5 }
+}

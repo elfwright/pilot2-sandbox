@@ -1,0 +1,14 @@
+# Models only: the backend serves the API, it does not call it.
+api/**
+api_*.go
+client.go
+configuration.go
+response.go
+docs/**
+test/**
+go.mod
+go.sum
+.gitignore
+.travis.yml
+git_push.sh
+README.md

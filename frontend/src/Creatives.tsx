@@ -1,0 +1,128 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import { creativesApi, statusOf, type Creative, type TokenSource } from "./api";
+
+type Props = {
+  apiBaseUrl: string;
+  token: TokenSource;
+  onSignOut: () => void;
+  /** Shown beside the sign-out button, e.g. an organization picker. */
+  extra?: ReactNode;
+  /** How often the list refreshes while a creative is pending; 0 turns it off. */
+  refreshMs?: number;
+};
+
+export function Creatives({
+  apiBaseUrl,
+  token,
+  onSignOut,
+  extra,
+  refreshMs = 3000,
+}: Props) {
+  const api = useMemo(
+    () => creativesApi(apiBaseUrl, token),
+    [apiBaseUrl, token],
+  );
+  const [creatives, setCreatives] = useState<Creative[] | null>(null);
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const failed = useCallback(
+    (err: unknown, what: string) => {
+      if (statusOf(err) === 401) onSignOut();
+      else setError(`${what} failed.`);
+    },
+    [onSignOut],
+  );
+
+  const load = useCallback(async () => {
+    try {
+      setCreatives(await api.listCreatives());
+    } catch (err) {
+      failed(err, "Loading creatives");
+    }
+  }, [api, failed]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const pending = creatives?.some((c) => c.status === "pending") ?? false;
+  useEffect(() => {
+    if (!pending || refreshMs <= 0) return;
+    const timer = setInterval(() => void load(), refreshMs);
+    return () => clearInterval(timer);
+  }, [pending, refreshMs, load]);
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      const created = await api.createCreative({
+        creativeInput: { name: name.trim() },
+      });
+      setCreatives((list) => [created, ...(list ?? [])]);
+      setName("");
+    } catch (err) {
+      failed(err, "Adding the creative");
+    }
+  }
+
+  return (
+    <main className="card">
+      <header>
+        <h1>Creatives</h1>
+        {extra}
+        <button type="button" onClick={onSignOut}>
+          Sign out
+        </button>
+      </header>
+      <form onSubmit={add} aria-label="Add a creative">
+        <input
+          aria-label="Creative name"
+          placeholder="Creative name"
+          value={name}
+          maxLength={200}
+          onChange={(e) => setName(e.target.value)}
+          required
+        />
+        <button type="submit" disabled={!name.trim()}>
+          Add
+        </button>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      {creatives === null ? (
+        <p>Loading…</p>
+      ) : creatives.length === 0 ? (
+        <p>No creatives yet.</p>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Status</th>
+              <th>Tag</th>
+            </tr>
+          </thead>
+          <tbody>
+            {creatives.map((c) => (
+              <tr key={c.id}>
+                <td>{c.name}</td>
+                <td className={`status-${c.status}`} title={c.error}>
+                  {c.status}
+                </td>
+                <td>{c.tag ?? "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </main>
+  );
+}

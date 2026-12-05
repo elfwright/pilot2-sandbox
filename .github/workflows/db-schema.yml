@@ -1,0 +1,38 @@
+name: db-schema
+on:
+  pull_request:
+    branches: [main, develop, 'epic/**']
+  push:
+    branches: ['forge/merge-train/**']
+permissions:
+  contents: read
+jobs:
+  db-schema:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.3-alpine
+        env: { POSTGRES_PASSWORD: ci, POSTGRES_DB: sandbox }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:ci@localhost:5432/sandbox?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.23', cache-dependency-path: database/go.sum }
+      - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/init/00-roles.sql
+      - run: cd database && go run ./cmd/migrate up
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install 'psycopg[binary]==3.3.9' && python database/check_schema.py
+      - name: rls_user cannot cross organizations
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -c "INSERT INTO organizations (id, name, external_org_id) VALUES ('00000000-0000-4000-8000-00000000000a', 'A', 'ci-a'), ('00000000-0000-4000-8000-00000000000b', 'B', 'ci-b')" \
+            -c "INSERT INTO creatives (organization_id, name) VALUES ('00000000-0000-4000-8000-00000000000b', 'b')"
+          psql "postgres://rls_user:rls_user_password@localhost:5432/sandbox?sslmode=disable" \
+            -v ON_ERROR_STOP=1 -f database/rls_check.sql
+      - run: cd database && go run ./cmd/migrate down

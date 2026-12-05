@@ -1,0 +1,86 @@
+# The whole stack for a person's machine: docker compose up --build
+# Set QA_LOGIN_USER, QA_LOGIN_PASSWORD and SESSION_SIGNING_KEY (openssl rand -hex 32) in your
+# shell or a .env file first. The database values below are local development values.
+x-app-env: &app-env
+  ENV_TYPE: local
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_NAME: sandbox
+  DB_SUPERUSER: sandbox_user
+  DB_SUPERUSER_PASSWORD: sandbox_password
+  DB_USER: rls_user
+  DB_PASSWORD: rls_user_password
+  TEMPORAL_SERVER_ADDRESS: temporal:7233
+  TASK_QUEUE: sandbox-task-queue
+  TAGGER_URL: https://tagger.invalid
+  PYTHONUNBUFFERED: "1"
+
+x-python: &python
+  image: python:3.12-slim
+  working_dir: /app
+  volumes: [".:/app:ro"]
+  environment: *app-env
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+    temporal: { condition: service_started }
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: sandbox_user
+      POSTGRES_PASSWORD: sandbox_password
+      POSTGRES_DB: sandbox
+    volumes:
+      - ./database/init:/docker-entrypoint-initdb.d:ro
+    ports: ["127.0.0.1:5432:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "sandbox_user", "-d", "sandbox"]
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:7.0-alpine
+    ports: ["127.0.0.1:6379:6379"]
+
+  temporal:
+    image: temporalio/admin-tools:1.25.1-tctl-1.18.1-cli-1.1.0
+    entrypoint: ["temporal"]
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--headless"]
+    ports: ["127.0.0.1:7233:7233"]
+
+  # One-shot: applies the migrations, then exits.
+  migrate:
+    image: golang:1.23-alpine
+    working_dir: /src/database
+    volumes: ["./database:/src/database:ro"]
+    environment:
+      DATABASE_URL: postgres://sandbox_user:sandbox_password@db:5432/sandbox?sslmode=disable
+    command: ["go", "run", "./cmd/migrate", "up"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  backend:
+    build: ./backend
+    environment:
+      <<: *app-env
+      PORT: "8082"
+      AUTH_MODE: standin
+      CORS_ORIGIN: http://localhost:9000
+      REDIS_HOST: redis
+      STANDIN_ORG_ID: ${STANDIN_ORG_ID:-00000000-0000-4000-8000-00000000a001}
+      QA_LOGIN_USER: ${QA_LOGIN_USER:?set QA_LOGIN_USER}
+      QA_LOGIN_PASSWORD: ${QA_LOGIN_PASSWORD:?set QA_LOGIN_PASSWORD}
+      SESSION_SIGNING_KEY: ${SESSION_SIGNING_KEY:?set SESSION_SIGNING_KEY}
+    ports: ["127.0.0.1:8082:8082"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_started }
+
+  worker:
+    <<: *python
+    command: ["sh", "-c", "pip install -q -r orchestrator/requirements.txt && python -m orchestrator.worker"]
+
+  poller:
+    <<: *python
+    command: ["sh", "-c", "pip install -q -r orchestrator/requirements.txt && python -m orchestrator.poller"]

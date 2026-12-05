@@ -1,0 +1,20 @@
+# pre-commit install, then the hooks run on each commit. Generated folders are skipped:
+# `make generate` writes them.
+exclude: ^(backend/internal/models/|sdks/|orchestrator/models/)
+repos:
+  - repo: local
+    hooks:
+      - id: gofmt
+        name: gofmt
+        entry: gofmt -l -w
+        language: system
+        types: [go]
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.5
+    hooks:
+      - id: ruff
+  - repo: https://github.com/rbubley/mirrors-prettier
+    rev: v3.10.1
+    hooks:
+      - id: prettier
+        files: ^frontend/

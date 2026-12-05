@@ -1,0 +1,53 @@
+{
+  "name": "sandbox-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "jest",
+    "test:ci": "tsc --noEmit && jest --ci --maxWorkers=2"
+  },
+  "dependencies": {
+    "@clerk/react": "6.19.7",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@types/jest": "30.0.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "jest": "30.5.2",
+    "jest-environment-jsdom": "30.5.2",
+    "ts-jest": "29.4.15",
+    "typescript": "6.0.3",
+    "vite": "8.4.0"
+  },
+  "jest": {
+    "testEnvironment": "jsdom",
+    "roots": [
+      "<rootDir>/src"
+    ],
+    "transform": {
+      "^.+\\.tsx?$": [
+        "ts-jest",
+        {
+          "tsconfig": {
+            "jsx": "react-jsx",
+            "module": "commonjs",
+            "esModuleInterop": true,
+            "isolatedModules": true
+          }
+        }
+      ]
+    }
+  },
+  "overrides": {
+    "test-exclude": "8.0.0"
+  }
+}

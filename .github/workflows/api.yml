@@ -1,0 +1,23 @@
+name: api
+on:
+  pull_request:
+    branches: [main, develop, 'epic/**']
+  push:
+    branches: ['forge/merge-train/**']
+permissions:
+  contents: read
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.23', cache-dependency-path: backend/go.sum }
+      - run: cd backend && go test ./...
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: orchestrator/requirements*.txt
+      - run: pip install -r orchestrator/requirements.txt -r orchestrator/requirements-dev.txt && pytest
