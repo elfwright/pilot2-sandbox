@@ -352,6 +352,27 @@ test("an add that returns after the token changed keeps the new token's list", a
   await waitFor(() => expect(names()).toEqual(["Org B creative"]));
 });
 
+test("the first load shows Loading… while it is in flight", async () => {
+  let release = () => {};
+  serve(
+    () =>
+      new Promise<Reply>((resolve) => {
+        release = () => resolve({ status: 200, body: [banner] });
+      }),
+  );
+  renderCreatives();
+  await waitFor(() => expect(calls).toHaveLength(1));
+
+  expect(screen.getByText("Loading…")).toBeTruthy();
+  expect(alerts()).toEqual([]);
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+  await act(async () => {
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+});
+
 test("a failed first load offers Try again, which lists the creatives", async () => {
   let lists = 0;
   serve(() => {
