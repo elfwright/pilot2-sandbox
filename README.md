@@ -57,3 +57,5 @@ docker compose exec db psql -U sandbox_user -d sandbox -c \
 ```
 
 Then run the frontend with `cd frontend && npm ci && npm run dev`.
+
+<!-- CI first run: makes the four required checks known to the ruleset. -->
