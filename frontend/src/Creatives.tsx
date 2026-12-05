@@ -36,10 +36,11 @@ export function Creatives({
   // refresh clears "Loading creatives failed." and leaves a failed add's alert.
   const [loadError, setLoadError] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
-  // Set when a load fails and cleared when one succeeds. While no list has
-  // loaded it swaps "Loading…" for Try again, and it outlives the load alert,
-  // which an add clears, so a failed add cannot bring back an endless
-  // "Loading…".
+  // Set when a load fails and cleared when one succeeds or Try again starts
+  // one. While no list has loaded it swaps "Loading…" for Try again and keeps
+  // the load alert above it, so an add, which clears that alert, can neither
+  // bring back an endless "Loading…" nor leave the button under the add's
+  // alert alone.
   const [loadFailed, setLoadFailed] = useState(false);
 
   const failed = useCallback(
@@ -139,10 +140,21 @@ export function Creatives({
         </button>
       </form>
       {addError && <p role="alert">{addError}</p>}
-      {loadError && <p role="alert">{loadError}</p>}
+      {(loadError || (creatives === null && loadFailed)) && (
+        <p role="alert">{loadError ?? "Loading creatives failed."}</p>
+      )}
       {creatives === null ? (
         loadFailed ? (
-          <button type="button" onClick={() => void load()}>
+          <button
+            type="button"
+            onClick={() => {
+              // "Loading…" shows until the retry settles; a failed one
+              // brings the alert and the button back.
+              setLoadError(null);
+              setLoadFailed(false);
+              void load();
+            }}
+          >
             Try again
           </button>
         ) : (
